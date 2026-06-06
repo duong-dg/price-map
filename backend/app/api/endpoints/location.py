@@ -1,29 +1,25 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
 from app.api import deps
 from app.crud import location as crud_location
-from app.schemas.location import LocationCreate # Import schema mới
+from app.schemas.location import LocationCreate
 
 router = APIRouter()
 
-# API lấy danh sách (Đã làm ở Sprint trước)
 @router.get("/locations")
 def read_locations(db: Session = Depends(deps.get_db)):
-    locations = crud_location.get_locations(db)
-    return locations
+    return crud_location.get_locations(db)
 
-# SỬA LẠI HÀM POST: 
+# ĐÃ CẬP NHẬT: Ép buộc đăng nhập để lấy user_id
 @router.post("/locations")
 def create_new_location(
     location_in: LocationCreate, 
-    db: Session = Depends(deps.get_db)
+    db: Session = Depends(deps.get_db),
+    current_user = Depends(deps.get_current_user)  # <-- Ép check Token JWT ở đây
 ):
     try:
-        # Gọi hàm lưu dưới CRUD
-        new_loc = crud_location.create_location(db, location_in=location_in)
-        
-        # Trả về trực tiếp object model vừa lấy được, FastAPI + Pydantic sẽ tự map mảng prices sang JSON
+        # Truyền user_id của người đang đăng nhập xuống tầng CRUD
+        new_loc = crud_location.create_location(db, location_in=location_in, user_id=current_user.id)
         return new_loc 
         
     except Exception as e:

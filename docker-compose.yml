@@ -1,15 +1,47 @@
 services:
   db:
     image: postgis/postgis:15-3.3
-    container_name: pricemap_db
+    container_name: ${COMPOSE_PROJECT_NAME:-pricemap}_db
     environment:
-      - POSTGRES_USER=admin
-      - POSTGRES_PASSWORD=your_secure_password
-      - POSTGRES_DB=pricemap_local
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-your_secure_password}
+      POSTGRES_DB: ${POSTGRES_DB:-pricemap_local}
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+    container_name: ${COMPOSE_PROJECT_NAME:-pricemap}_backend
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-your_secure_password}@db:5432/${POSTGRES_DB:-pricemap_local}
+    ports:
+      - "${BACKEND_PORT:-8100}:8000"
+    volumes:
+      - uploaded_images:/app/static/images
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        INTERNAL_API_URL: http://backend:8000
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
+    container_name: ${COMPOSE_PROJECT_NAME:-pricemap}_frontend
+    ports:
+      - "${FRONTEND_PORT:-3100}:3000"
+    depends_on:
+      - backend
 
 volumes:
   postgres_data:
+  uploaded_images:

@@ -1,36 +1,49 @@
-from sqlalchemy.orm import Session, joinedload  # Nhập thêm joinedload để ép nạp bảng con
-from app.models.location import Location, PriceReport
+from sqlalchemy.orm import Session, joinedload
+from app.models import Location, PriceReport, Province, District, Ward
 from app.schemas.location import LocationCreate
 
-# Hàm lấy danh sách địa điểm (Nên dùng joinedload ở đây luôn để tối ưu tốc độ kéo dữ liệu)
 def get_locations(db: Session):
     return db.query(Location).options(joinedload(Location.prices)).all()
 
-# HÀM TẠO ĐỊA ĐIỂM ĐÃ SỬA LẠI DÒNG RETURN:
-def create_location(db: Session, location_in: LocationCreate):
-    # 1. Tạo bản ghi Location mới
+def create_location(db: Session, location_in: LocationCreate, user_id: int): # <-- Nhận user_id từ router chuyển xuống
+    # 1. Tự động bốc tên hành chính gộp full_address
+    province = db.query(Province).filter(Province.id == location_in.province_id).first()
+    district = db.query(District).filter(District.id == location_in.district_id).first()
+    ward = db.query(Ward).filter(Ward.id == location_in.ward_id).first()
+    
+    address_parts = [location_in.street_address]
+    if ward: address_parts.append(ward.name)
+    if district: address_parts.append(district.name)
+    if province: address_parts.append(province.name)
+    full_address = ", ".join(address_parts)
+
+    # 2. Tạo bản ghi Location kèm user_id chuẩn
     db_location = Location(
         name=location_in.name,
-        address=location_in.address,
         latitude=location_in.latitude,
-        longitude=location_in.longitude
+        longitude=location_in.longitude,
+        street_address=location_in.street_address,
+        province_id=location_in.province_id,
+        district_id=location_in.district_id,
+        ward_id=location_in.ward_id,
+        full_address=full_address,
+        user_id=user_id  # <--- Hết lỗi NULL ở đây!
     )
     db.add(db_location)
-    db.flush() # Flush để lấy được db_location.id vừa sinh tự động mà chưa commit hẳn
+    db.flush()
 
-    # 2. Tạo các bản ghi giá món ăn đi kèm (nếu có)
+    # 3. Lưu mảng giá món ăn lồng bên trong
     for price_in in location_in.prices:
         db_price = PriceReport(
             location_id=db_location.id,
             item_name=price_in.item_name,
-            price=price_in.price
+            price=price_in.price,
+            bill_image=price_in.bill_image
         )
         db.add(db_price)
     
-    # 3. Lưu tất cả vào Database
     db.commit()
     
-    # 4. THAY ĐỔI Ở ĐÂY: Truy vấn lại chính xác quán vừa lưu và ÉP nạp kèm bảng giá prices
     return (
         db.query(Location)
         .options(joinedload(Location.prices))
